@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.user.biz.audit.AuditLogMapper">
+
+  <insert id="insert" parameterType="com.user.biz.audit.AuditLogEntity">
+    INSERT INTO biz_audit_log
+      (user_id, username, scope_code, scope_orgs, table_code, action, row_count, cost_ms, created_at)
+    VALUES
+      (#{log.userId}, #{log.username}, #{log.scopeCode}, #{log.scopeOrgs}, #{log.tableCode},
+       #{log.action}, #{log.rowCount}, #{log.costMs}, #{log.createdAt})
+  </insert>
+
+</mapper>

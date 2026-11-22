@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.user.biz.opt.mapper.after.OptLogMapperAfter">
+
+  <select id="pageFirst" resultType="com.user.biz.opt.entity.OptLog">
+    SELECT * FROM opt_log ORDER BY id DESC LIMIT #{size}
+  </select>
+
+  <!-- 方案A：主键游标，与 offset 无关 -->
+  <select id="pageByCursor" resultType="com.user.biz.opt.entity.OptLog">
+    SELECT * FROM opt_log WHERE id &lt; #{lastId} ORDER BY id DESC LIMIT #{size}
+  </select>
+
+  <!-- 方案B：延迟关联——子查询覆盖索引只取主键，外层回表仅 size 行 -->
+  <select id="pageDelayJoin" resultType="com.user.biz.opt.entity.OptLog">
+    SELECT l.* FROM opt_log l
+    JOIN (SELECT id FROM opt_log ORDER BY id DESC LIMIT #{offset}, #{size}) t ON l.id = t.id
+    ORDER BY l.id DESC
+  </select>
+</mapper>

@@ -1,0 +1,144 @@
+# 统一编排：MySQL(iam+biz) + Redis + 三个微服务 + 前端
+# 本地一键起全栈；K8s 部署见 deploy/k8s/
+version: "3.8"
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    command: >
+      --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci
+      --slow_query_log=1 --long_query_time=0.5
+      --slow_query_log_file=/var/log/mysql/slow.log --log_output=FILE
+      --innodb_buffer_pool_size=512M --max_connections=300
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      MYSQL_DATABASE: user_iam
+      TZ: Asia/Shanghai
+    volumes:
+      - ./user-iam/sql:/docker-entrypoint-initdb.d          # 建表 + 种子 + 数据权限表
+      - mysql-data:/var/lib/mysql
+    ports:
+      - "3307:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root123}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  mysql-biz:
+    image: mysql:8.0
+    restart: unless-stopped
+    command: >
+      --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci
+      --slow_query_log=1 --long_query_time=0.5
+      --slow_query_log_file=/var/log/mysql/slow.log --log_output=FILE
+      --innodb_buffer_pool_size=512M --max_connections=300
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      MYSQL_DATABASE: user_opt
+      TZ: Asia/Shanghai
+    volumes:
+      - ./user-biz/sql/ddl:/docker-entrypoint-initdb.d
+      - mysql-biz-data:/var/lib/mysql
+    ports:
+      - "3308:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root123}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  user-iam:
+    build:
+      context: .
+      dockerfile: deploy/docker/user-iam.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      SERVER_PORT: 8081
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 设置 JWT_SECRET}
+      NACOS_ENABLED: "false"
+      TZ: Asia/Shanghai
+    ports:
+      - "8081:8081"
+
+  user-biz:
+    build:
+      context: .
+      dockerfile: deploy/docker/user-biz.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mysql-biz: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      SERVER_PORT: 8090
+      MYSQL_HOST: mysql-biz
+      MYSQL_PORT: 3306
+      MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      NACOS_ENABLED: "false"
+      TZ: Asia/Shanghai
+    ports:
+      - "8090:8090"
+
+  user-gateway:
+    build:
+      context: .
+      dockerfile: deploy/docker/user-gateway.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - user-iam
+      - user-biz
+    environment:
+      SERVER_PORT: 8080
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 设置 JWT_SECRET}
+      # auth 与 user 已合并为 user-iam（8081）；biz 走 StripPrefix=2
+      AUTH_URI: http://user-iam:8081
+      USER_URI: http://user-iam:8081
+      BIZ_URI: http://user-biz:8090
+      NACOS_ENABLED: "false"
+      TZ: Asia/Shanghai
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - user-gateway
+    ports:
+      - "80:80"
+
+volumes:
+  mysql-data:
+  mysql-biz-data:
+  redis-data:

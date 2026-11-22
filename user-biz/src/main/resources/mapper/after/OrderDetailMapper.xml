@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.user.biz.opt.mapper.after.OrderDetailMapper">
+
+  <select id="selectByOrderId" resultType="com.user.biz.opt.entity.BizOrderDetail">
+    SELECT order_id, detail FROM biz_order_detail WHERE order_id = #{orderId}
+  </select>
+</mapper>

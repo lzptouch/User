@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.user.biz.opt.mapper.after.OrderMapperAfter">
+
+  <!-- 案例1：与 before 文本相同——优化在索引（idx_org_status_time），不改 SQL -->
+  <select id="pageTodo" resultType="com.user.biz.opt.entity.BizOrder">
+    SELECT * FROM biz_order
+    WHERE org_id = #{orgId} AND status = #{status}
+    ORDER BY created_at DESC
+    LIMIT #{offset}, #{pageSize}
+  </select>
+
+  <select id="countTodo" resultType="long">
+    SELECT COUNT(*) FROM biz_order WHERE org_id = #{orgId} AND status = #{status}
+  </select>
+
+  <!-- 案例2：查询列 ⊆ 索引列 → Using index 覆盖索引，不回表 -->
+  <select id="afterList" resultType="com.user.biz.opt.vo.OrderListVO">
+    SELECT id, order_no, status, created_at
+    FROM biz_order WHERE org_id = #{orgId} AND status = #{status}
+    ORDER BY created_at DESC LIMIT 20
+  </select>
+
+  <select id="selectById" resultType="com.user.biz.opt.entity.BizOrder">
+    SELECT * FROM biz_order WHERE id = #{id}
+  </select>
+
+  <!-- 案例5：两个分支各自命中索引，Java 层合并去重 -->
+  <select id="listByOrg" resultType="com.user.biz.opt.vo.OrderListVO">
+    SELECT id, order_no, status, created_at FROM biz_order WHERE org_id = #{orgId} LIMIT #{limit}
+  </select>
+
+  <select id="listByStatusExcludeOrg" resultType="com.user.biz.opt.vo.OrderListVO">
+    SELECT id, order_no, status, created_at FROM biz_order
+    WHERE status = #{status} AND org_id != #{orgId} LIMIT #{limit}
+  </select>
+
+  <select id="page" resultType="com.user.biz.opt.entity.BizOrder">
+    SELECT * FROM biz_order
+    WHERE org_id = #{orgId} AND status = #{status}
+    ORDER BY created_at DESC LIMIT #{offset}, #{size}
+  </select>
+
+  <!-- 案例6 方案B：JOIN 一次查回（小页可用；大宽表不如两次查询） -->
+  <select id="pageWithUser" resultType="com.user.biz.opt.vo.OrderVO">
+    SELECT o.id, o.order_no AS orderNo, o.status, o.user_id AS userId,
+           u.username, o.created_at AS createdAt
+    FROM biz_order o LEFT JOIN sys_user u ON u.id = o.user_id
+    WHERE o.org_id = #{orgId} AND o.status = #{status}
+    ORDER BY o.created_at DESC LIMIT #{offset}, #{size}
+  </select>
+
+  <!-- 案例7：CAS 防并发重复流转 -->
+  <update id="updateStatusCas">
+    UPDATE biz_order SET status = #{toStatus}, updated_at = NOW()
+    WHERE id = #{id} AND status = #{fromStatus}
+  </update>
+
+  <!-- 案例7 对账：某日全量重算（真值） -->
+  <select id="countByStatusOn" resultType="java.util.Map">
+    SELECT status, COUNT(*) AS cnt FROM biz_order
+    WHERE created_at &gt;= #{date} AND created_at &lt; #{date} + INTERVAL 1 DAY
+    GROUP BY status
+  </select>
+
+  <!-- 案例8：主表瘦身后的列表 -->
+  <select id="pageThin" resultType="com.user.biz.opt.vo.OrderListVO">
+    SELECT id, order_no, status, created_at FROM biz_order
+    WHERE org_id = #{orgId} ORDER BY created_at DESC LIMIT #{offset}, #{size}
+  </select>
+</mapper>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 优化前：基线「烂 SQL」，定稿后不再修改。
+     IGNORE INDEX 用于在好索引已建好的库里「复现」当时只有 idx_org_id 的执行计划（对照组公平性） -->
+<mapper namespace="com.user.biz.opt.mapper.before.OrderMapperBefore">
+
+  <select id="pageTodo" resultType="com.user.biz.opt.entity.BizOrder">
+    SELECT * FROM biz_order IGNORE INDEX (idx_org_status_time, idx_cover)
+    WHERE org_id = #{orgId} AND status = #{status}
+    ORDER BY created_at DESC
+    LIMIT #{offset}, #{pageSize}
+  </select>
+
+  <select id="countTodo" resultType="long">
+    SELECT COUNT(*) FROM biz_order IGNORE INDEX (idx_org_status_time, idx_cover)
+    WHERE org_id = #{orgId} AND status = #{status}
+  </select>
+
+  <select id="beforeList" resultType="com.user.biz.opt.entity.BizOrder">
+    SELECT * FROM biz_order IGNORE INDEX (idx_org_status_time, idx_cover)
+    WHERE org_id = #{orgId} AND status = #{status}
+    ORDER BY created_at DESC LIMIT 20
+  </select>
+
+  <select id="searchByOr" resultType="com.user.biz.opt.entity.BizOrder">
+    SELECT * FROM biz_order WHERE org_id = #{orgId} OR status = #{status} LIMIT 500
+  </select>
+
+  <select id="countByStatus" resultType="java.util.Map">
+    SELECT status, COUNT(*) AS cnt FROM biz_order WHERE org_id = #{orgId} GROUP BY status
+  </select>
+
+  <select id="pageWithDetail" resultType="com.user.biz.opt.entity.BizOrder">
+    SELECT * FROM biz_order WHERE org_id = #{orgId}
+    ORDER BY created_at DESC LIMIT #{offset}, #{size}
+  </select>
+</mapper>

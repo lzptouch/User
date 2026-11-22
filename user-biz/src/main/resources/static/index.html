@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MySQL 优化实战 · 优化前后同屏对比</title>
+<style>
+  :root { --bg:#f5f7fa; --card:#fff; --ink:#1f2329; --sub:#6b7280; --line:#e5e7eb;
+          --bad:#dc2626; --good:#059669; --brand:#2563eb; --mono:ui-monospace,'SF Mono',Consolas,monospace; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif; background:var(--bg); color:var(--ink); padding:32px 20px 64px; }
+  .wrap { max-width:1080px; margin:0 auto; }
+  header { margin-bottom:24px; }
+  h1 { font-size:22px; font-weight:700; }
+  .sub { color:var(--sub); font-size:13px; margin-top:6px; line-height:1.7; }
+  .sub code { font-family:var(--mono); background:#eef2ff; padding:1px 6px; border-radius:4px; font-size:12px; }
+  .bar { display:flex; gap:12px; align-items:center; margin:20px 0; flex-wrap:wrap; }
+  button { font:inherit; cursor:pointer; border:1px solid var(--line); background:var(--card);
+           padding:7px 14px; border-radius:8px; transition:.15s; }
+  button:hover { border-color:var(--brand); color:var(--brand); }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  button.primary:hover { background:#1d4ed8; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:860px){ .grid{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  .card h3 { font-size:15px; margin-bottom:4px; }
+  .card .tag { font-size:11px; color:var(--sub); margin-bottom:12px; line-height:1.6; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .cell { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .cell .mode { font-size:11px; color:var(--sub); margin-bottom:6px; display:flex; justify-content:space-between; }
+  .cell .ms { font-family:var(--mono); font-size:22px; font-weight:700; }
+  .cell .rows { font-size:11px; color:var(--sub); margin-top:2px; }
+  .before .ms { color:var(--bad); } .after .ms { color:var(--good); }
+  .delta { margin-top:12px; font-size:13px; font-weight:600; color:var(--good); min-height:18px; }
+  .delta.dim { color:var(--sub); font-weight:400; }
+  footer { margin-top:28px; color:var(--sub); font-size:12px; line-height:1.9; }
+  footer code { font-family:var(--mono); background:#eef2ff; padding:1px 6px; border-radius:4px; }
+  .spin { display:inline-block; width:12px; height:12px; border:2px solid var(--brand);
+          border-top-color:transparent; border-radius:50%; animation:r .7s linear infinite; vertical-align:-2px; }
+  @keyframes r { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>MySQL 优化实战 · 优化前后同屏对比</h1>
+    <p class="sub">
+      同一 JVM、同一 MySQL、同一份数据（工单 20 万 / 日志 50 万 / 用户 1 万），<code>/api/before/**</code> 与 <code>/api/after/**</code> 双实现并存。
+      点击「对比」实时调用两组接口并计时（浏览器端 <code>performance.now()</code>，含网络开销，可重复点击取稳定值）。
+      接口与报告：<code>docs/优化对比报告.md</code> · EXPLAIN 断言 <code>sql/verify/check_plans.sh</code>（位于 user-biz/ 模块下）
+    </p>
+  </header>
+
+  <div class="bar">
+    <button class="primary" id="runAll" onclick="runAll()">一键对比全部案例</button>
+    <button onclick="location='/after/health'">健康检查</button>
+    <span id="status" class="sub"></span>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <footer>
+    <p>说明：数字为浏览器端实测（热缓存），绝对值受本机环境影响，<b>趋势与百分比比绝对值更有意义</b>；放大数据量或清 Buffer Pool 后，案例 1/3 的绝对差异会显著拉大。</p>
+    <p>本项目还包含：一致性回归（OrderConsistencyTest 5/5）、执行计划断言（9/9）、接口冒烟（23/23）、慢查询日志（容器 ./logs/slow.log）。</p>
+  </footer>
+</div>
+
+<script>
+const CASES = [
+  { id:'c1', name:'案例 1 · 联合索引（最左前缀）', tag:'机构待办列表：单列索引 filesort → (org_id,status,created_at)',
+    before:'/before/order/list?orgId=12&status=0', after:'/after/order/list?orgId=12&status=0' },
+  { id:'c2', name:'案例 2 · 覆盖索引（不回表）', tag:'SELECT * 带出 1KB detail → 只查索引覆盖的 4 列（Using index）',
+    before:'/before/order/page?orgId=12&status=0&pageNum=1&pageSize=20', after:'/after/order/page?orgId=12&status=0&pageNum=1&pageSize=20' },
+  { id:'c3', name:'案例 3 · 深分页（延迟关联）', tag:'LIMIT 400000,20 扫 40 万行 → 子查询取主键、回表 20 行',
+    before:'/before/log/page?pageNum=20001&pageSize=20', after:'/after/log/page?pageNum=20001&pageSize=20' },
+  { id:'c4', name:'案例 4 · 隐式类型转换', tag:'Long 绑 VARCHAR 列 → 索引失效全表扫；String 对齐 → ref rows=1',
+    before:'/before/user/by-phone?phone=13100000000', after:'/after/user/by-phone?phone=13100000000' },
+  { id:'c5', name:'案例 5 · OR 拆分', tag:'跨列 OR 计划不稳定 → 双分支独立索引 + 内存去重',
+    before:'/before/order/search?orgId=12&status=0', after:'/after/order/search?orgId=12&status=0' },
+  { id:'c6', name:'案例 6 · N+1 治理', tag:'一页 50 条 = 51 次 SQL → 1 次分页 + 1 次 IN 批量 + Map 装配',
+    before:'/before/order/page-with-user?orgId=12&status=0&pageNum=1&pageSize=50', after:'/after/order/page-with-user?orgId=12&status=0&pageNum=1&pageSize=50' },
+  { id:'c7', name:'案例 7 · 汇总表（空间换时间）', tag:'实时 GROUP BY 全表聚合 → 状态流转同事务累加 + T+1 对账',
+    before:'/before/stat?orgId=12', after:'/after/stat?orgId=12' },
+  { id:'c8', name:'案例 8 · 垂直拆分', tag:'列表带出大字段 → 主表瘦身 pageThin，详情按需单查',
+    before:'/before/order/page-with-detail?orgId=12&offset=0&size=20', after:'/after/order/page-thin?orgId=12&offset=0&size=20' },
+];
+
+const grid = document.getElementById('grid');
+for (const c of CASES) {
+  grid.insertAdjacentHTML('beforeend', `
+    <div class="card" id="${c.id}">
+      <h3>${c.name}</h3>
+      <div class="tag">${c.tag}</div>
+      <div class="pair">
+        <div class="cell before"><div class="mode"><span>优化前</span><button onclick="run('${c.id}','before')">测</button></div><div class="ms" data-ms>—</div><div class="rows" data-rows></div></div>
+        <div class="cell after"><div class="mode"><span>优化后</span><button onclick="run('${c.id}','after')">测</button></div><div class="ms" data-ms>—</div><div class="rows" data-rows></div></div>
+      </div>
+      <div class="delta dim" data-delta>点击「测」或顶部「一键对比全部案例」</div>
+    </div>`);
+}
+
+function rowsOf(body) {
+  const d = body && body.data;
+  if (d == null) return null;
+  if (Array.isArray(d)) return d.length;
+  if (Array.isArray(d.records)) return d.records.length;
+  return null;
+}
+
+async function call(url) {
+  const t0 = performance.now();
+  const res = await fetch(url, { cache: 'no-store' });
+  const ms = performance.now() - t0;
+  const body = await res.json();
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return { ms, rows: rowsOf(body) };
+}
+
+async function run(caseId, side) {
+  const c = CASES.find(x => x.id === caseId);
+  const card = document.getElementById(caseId);
+  const msEl = card.querySelector('.cell.' + side + ' [data-ms]');
+  const rowsEl = card.querySelector('.cell.' + side + ' [data-rows]');
+  msEl.innerHTML = '<span class="spin"></span>';
+  try {
+    // 预热一次再计时，排除 JIT/连接建立的首次开销
+    await call(c[side]);
+    const r = await call(c[side]);
+    msEl.textContent = r.ms.toFixed(1) + ' ms';
+    rowsEl.textContent = r.rows == null ? '' : `返回 ${r.rows} 条`;
+  } catch (e) {
+    msEl.textContent = 'ERR';
+    rowsEl.textContent = String(e.message);
+  }
+  updateDelta(card);
+}
+
+function updateDelta(card) {
+  const b = parseFloat(card.querySelector('.before [data-ms]').textContent);
+  const a = parseFloat(card.querySelector('.after [data-ms]').textContent);
+  const d = card.querySelector('[data-delta]');
+  if (isFinite(b) && isFinite(a) && b > 0) {
+    const pct = ((b - a) / b * 100).toFixed(1);
+    const speed = (b / Math.max(a, 0.1)).toFixed(1);
+    d.textContent = pct >= 0 ? `提升 ${pct}%（快 ${speed} 倍）` : `变慢 ${(-pct).toFixed(1)}%（检查数据/缓存状态）`;
+    d.classList.remove('dim');
+  }
+}
+
+async function runAll() {
+  const btn = document.getElementById('runAll');
+  const status = document.getElementById('status');
+  btn.disabled = true;
+  for (let i = 0; i < CASES.length; i++) {
+    const c = CASES[i];
+    status.textContent = `对比中… (${i + 1}/${CASES.length}) ${c.name}`;
+    await run(c.id, 'before');
+    await run(c.id, 'after');
+  }
+  status.textContent = '全部完成';
+  btn.disabled = false;
+}
+</script>
+</body>
+</html>

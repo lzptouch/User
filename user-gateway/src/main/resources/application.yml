@@ -1,0 +1,66 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: gateway
+  redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6380}
+    timeout: 2000ms
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:false}
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        namespace: ${NACOS_NS:public}
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+      routes:
+        - id: auth-service
+          uri: ${AUTH_URI:lb://user-iam}
+          predicates:
+            - Path=/api/auth/**
+        - id: user-service
+          uri: ${USER_URI:lb://user-iam}
+          predicates:
+            - Path=/api/users/**,/api/roles/**,/api/permissions/**,/api/profile,/api/orgs/**,/api/my/**
+        - id: biz-service
+          uri: ${BIZ_URI:lb://user-biz}
+          predicates:
+            - Path=/api/biz/**
+          filters:
+            - StripPrefix=2          # 去掉 /api/biz 两段（/api + biz），biz 内部路径是 /before/**、/after/**
+
+jwt:
+  secret: ${JWT_SECRET:change-me-in-env-please-use-64-chars}
+  access-ttl: ${JWT_ACCESS_TTL:7200}
+  issuer: user-center
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+# ===== 熔断降级（下游服务维度）=====
+user:
+  circuit-breaker:
+    enabled: ${CIRCUIT_BREAKER_ENABLED:true}
+    default-failure-threshold: 10      # 连续失败 10 次打开熔断
+    default-success-threshold: 2       # 半开连续成功 2 次恢复
+    default-open-window-millis: 10000 # 打开后冷却 10s 转半开
+    services:
+      biz:
+        failure-threshold: 5           # 业务查询服务更敏感（SQL 慢查询会拖垮连接池）
+        success-threshold: 2
+        open-window-millis: 10000
+      iam:
+        failure-threshold: 10
+        success-threshold: 2
+        open-window-millis: 15000
+
+logging:
+  level:
+    com.user: info

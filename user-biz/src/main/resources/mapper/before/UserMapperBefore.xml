@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.user.biz.opt.mapper.before.UserMapperBefore">
+
+  <!-- 入参为 Long：MySQL 把 VARCHAR 列转数字比较，idx_phone 失效（EXPLAIN type=ALL） -->
+  <select id="findByPhone" resultType="com.user.biz.opt.entity.BizUser">
+    SELECT * FROM sys_user WHERE phone = #{phone}
+  </select>
+
+  <select id="selectNameById" resultType="string">
+    SELECT username FROM sys_user WHERE id = #{id}
+  </select>
+</mapper>

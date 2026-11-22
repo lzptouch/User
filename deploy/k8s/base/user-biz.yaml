@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-biz
+  labels: { app: user-biz, tier: backend }
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: user-biz }
+  template:
+    metadata:
+      labels: { app: user-biz }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: user-biz
+          image: registry.example.com/user/biz:2.0.0
+          ports: [{ containerPort: 8090, name: http }]
+          envFrom:
+            - configMapRef: { name: user-common-config }
+            - secretRef: { name: user-secret }
+          env:
+            - name: SERVER_PORT
+              value: "8090"
+            - name: JAVA_OPTS
+              value: "-Xms512m -Xmx1g -XX:+UseG1GC -XX:MaxRAMPercentage=75"
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8090 }
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8090 }
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 15"]
+          resources:
+            requests: { cpu: "500m", memory: "1Gi" }
+            limits: { cpu: "2", memory: "2Gi" }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-biz
+spec:
+  selector: { app: user-biz }
+  ports: [{ port: 8090, targetPort: 8090, name: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: user-biz
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: { app: user-biz }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: user-biz
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: user-biz }
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
+  behavior:
+    scaleUp: { stabilizationWindowSeconds: 30 }
+    scaleDown: { stabilizationWindowSeconds: 300 }

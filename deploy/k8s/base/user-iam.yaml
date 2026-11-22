@@ -1,0 +1,116 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: user-common-config
+data:
+  TZ: "Asia/Shanghai"
+  NACOS_ENABLED: "false"
+  MYSQL_HOST: "mysql.user.svc.cluster.local"
+  MYSQL_PORT: "3306"
+  MYSQL_USER: "user"
+  REDIS_HOST: "redis.user.svc.cluster.local"
+  REDIS_PORT: "6379"
+  MYSQL_POOL_SIZE: "20"
+  DATASCOPE_ENABLED: "true"
+  GRAY_ENABLED: "false"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: user-secret
+type: Opaque
+stringData:
+  # 生产用 SealedSecret / KMS 注入，勿把真实口令提交进 git
+  MYSQL_PASSWORD: "change-me"
+  JWT_SECRET: "change-me-at-least-32-bytes-for-hs256"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-iam
+  labels: { app: user-iam, tier: backend }
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }   # 先起新的再停旧的，零中断
+  selector:
+    matchLabels: { app: user-iam }
+  template:
+    metadata:
+      labels: { app: user-iam }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: user-iam
+          image: registry.example.com/user/iam:2.0.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8081, name: http }]
+          envFrom:
+            - configMapRef: { name: user-common-config }
+            - secretRef: { name: user-secret }
+          env:
+            - name: SERVER_PORT
+              value: "8081"
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }   # 雪花机器号来源
+            - name: JAVA_OPTS
+              value: "-Xms512m -Xmx1g -XX:+UseG1GC -XX:MaxRAMPercentage=75"
+          readinessProbe:                      # 就绪：可接流量
+            httpGet: { path: /actuator/health/readiness, port: 8081 }
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:                       # 存活：是否需要重启
+            httpGet: { path: /actuator/health/liveness, port: 8081 }
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 15"]   # 先摘流量再退出
+          resources:
+            requests: { cpu: "500m", memory: "1Gi" }
+            limits: { cpu: "2", memory: "2Gi" }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-iam
+spec:
+  selector: { app: user-iam }
+  ports: [{ port: 8081, targetPort: 8081, name: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: user-iam
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: { app: user-iam }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: user-iam
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: user-iam }
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
+  behavior:
+    scaleUp: { stabilizationWindowSeconds: 30 }
+    scaleDown: { stabilizationWindowSeconds: 300 }

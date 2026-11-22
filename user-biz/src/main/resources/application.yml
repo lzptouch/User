@@ -1,0 +1,67 @@
+server:
+  port: ${SERVER_PORT:8090}
+  shutdown: graceful
+
+spring:
+  application:
+    name: user-biz
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3308}/user_opt?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:root123}
+    hikari:
+      maximum-pool-size: ${MYSQL_POOL_SIZE:20}
+      connection-timeout: 3000
+  redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6380}
+    timeout: 2000ms
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:false}
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        namespace: ${NACOS_NS:public}
+    inetutils:
+      preferred-networks: ${PREFERRED_NETWORKS:}
+
+mybatis:
+  mapper-locations: classpath*:mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+
+logging:
+  level:
+    com.user: info
+  pattern.console: "%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n"
+
+user:
+  # 分库分表开关：默认关闭（单库 user_opt）；开启前先执行 user-biz/sql/sharding/01_migrate.sql
+  sharding:
+    enabled: ${SHARDING_ENABLED:false}
+  datascope:
+    enabled: ${DATASCOPE_ENABLED:true}
+    fail-closed: true
+    controlled-tables: biz_order,opt_log
+  feature:
+    gray-enabled: ${GRAY_ENABLED:false}
