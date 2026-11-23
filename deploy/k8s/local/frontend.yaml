@@ -1,0 +1,30 @@
+# 前端（Vue3 构建产物 + nginx，/api 反代到 user-gateway）
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-frontend
+  labels: { app: user-frontend, tier: edge }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: user-frontend }
+  template:
+    metadata:
+      labels: { app: user-frontend, tier: edge }
+    spec:
+      containers:
+        - name: nginx
+          image: user/frontend:k8s-2
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 80 }]
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-frontend
+spec:
+  selector: { app: user-frontend }
+  ports: [{ port: 80, targetPort: 80 }]

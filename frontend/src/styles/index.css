@@ -1,0 +1,72 @@
+/* 全局主题：柔和阴影 + 圆角 + 统一品牌色 */
+:root {
+  --brand-from: #4f6ef7;
+  --brand-to: #7c5cf0;
+  --page-bg: #f4f6fb;
+  --sidebar-from: #1d2b64;
+  --sidebar-to: #3b2f7e;
+}
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 卡片：圆角 + 柔和投影 */
+.el-card {
+  border: none;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(31, 45, 90, 0.06);
+}
+.el-card__header {
+  font-weight: 600;
+  color: #303a5a;
+  border-bottom: 1px solid #f0f2f8;
+}
+
+/* 按钮：圆角 */
+.el-button {
+  border-radius: 8px;
+  font-weight: 500;
+}
+.el-button--primary {
+  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  border: none;
+}
+.el-button--primary:hover {
+  opacity: 0.9;
+  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+}
+
+/* 表格：浅色表头、行 hover */
+.el-table th.el-table__cell {
+  background: #f7f8fc !important;
+  color: #556;
+  font-weight: 600;
+}
+.el-table {
+  --el-table-row-hover-bg-color: #f5f7ff;
+  border-radius: 8px;
+}
+
+/* 输入框圆角 */
+.el-input__wrapper,
+.el-select__wrapper {
+  border-radius: 8px;
+}
+
+/* 描述列表 */
+.el-descriptions__label {
+  color: #778 !important;
+}
+
+/* 滚动条美化 */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #cdd3e5; border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }

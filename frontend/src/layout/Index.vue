@@ -27,12 +27,12 @@ async function handleLogout() {
 
 <template>
   <el-container style="height: 100vh">
-    <el-aside width="220px" style="background: #001529">
-      <div style="color:#fff;text-align:center;padding:20px 0;font-weight:600;letter-spacing:2px">
-        用户中心
+    <el-aside width="220px" class="sidebar">
+      <div class="logo">
+        <div class="logo-badge">U</div>
+        <span>用户中心</span>
       </div>
-      <el-menu :default-active="route.path" router background-color="#001529"
-               text-color="#a6adb4" active-text-color="#fff">
+      <el-menu :default-active="route.path" router class="side-menu">
         <el-menu-item v-for="m in menus" :key="m.path" :index="m.path">
           <el-icon><component :is="m.icon" /></el-icon>
           <span>{{ m.title }}</span>
@@ -40,10 +40,11 @@ async function handleLogout() {
       </el-menu>
     </el-aside>
     <el-container>
-      <el-header style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #eee">
-        <span style="color:#666">{{ route.meta.title || '' }}</span>
+      <el-header class="topbar">
+        <span class="page-title">{{ route.meta.title || '' }}</span>
         <el-dropdown>
-          <span style="cursor:pointer">
+          <span class="user-chip">
+            <span class="avatar">{{ (store.user?.nickname || store.user?.username || '?').charAt(0) }}</span>
             {{ store.user?.nickname || store.user?.username }}
             <el-tag v-for="r in store.roles" :key="r" size="small" style="margin-left:6px">{{ r }}</el-tag>
           </span>
@@ -54,9 +55,75 @@ async function handleLogout() {
           </template>
         </el-dropdown>
       </el-header>
-      <el-main>
+      <el-main class="main-area">
         <router-view />
       </el-main>
     </el-container>
   </el-container>
 </template>
+
+<style scoped>
+.sidebar {
+  background: linear-gradient(180deg, var(--sidebar-from), var(--sidebar-to));
+}
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 18px;
+  color: #fff;
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: 2px;
+}
+.logo-badge {
+  width: 34px; height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px; font-weight: 700;
+  box-shadow: 0 4px 12px rgba(92, 107, 240, 0.45);
+}
+.side-menu {
+  border-right: none;
+  background: transparent;
+  --el-menu-text-color: #aab1d6;
+  --el-menu-hover-bg-color: rgba(255, 255, 255, 0.08);
+  --el-menu-active-color: #fff;
+  --el-menu-bg-color: transparent;
+}
+.side-menu .el-menu-item {
+  margin: 4px 12px;
+  border-radius: 8px;
+}
+.side-menu .el-menu-item.is-active {
+  background: linear-gradient(90deg, var(--brand-from), var(--brand-to));
+  box-shadow: 0 4px 12px rgba(79, 110, 247, 0.35);
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+  box-shadow: 0 1px 8px rgba(31, 45, 90, 0.08);
+  z-index: 1;
+}
+.page-title { color: #303a5a; font-weight: 600; font-size: 15px; }
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: #303a5a;
+  font-weight: 500;
+}
+.avatar {
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 14px; font-weight: 600;
+}
+.main-area { background: var(--page-bg); }
+</style>

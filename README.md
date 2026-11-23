@@ -47,6 +47,18 @@ cd frontend && npm install && npm run dev     # 前端 :5173
 | 业务工单 | http://localhost:8090 | 优化前后对比演示页 `/` |
 | MySQL | :3307（iam 库）/ :3308（biz 库） | 慢日志见 `logs/slow.log` |
 
+## 功能截图
+
+以下截图来自 K8s 部署（`deploy/k8s/local` overlay）上的真实运行环境，由 `tests/screenshot-k8s.py` 自动登录后截取。
+
+| 登录页 | 首页（个人信息 + 我的权限） |
+| --- | --- |
+| ![登录页](docs/screenshots/01-login.png) | ![首页](docs/screenshots/02-dashboard.png) |
+
+| 用户管理（RBAC + 按钮级权限） | 角色权限（数据范围配置） |
+| --- | --- |
+| ![用户管理](docs/screenshots/03-users.png) | ![角色权限](docs/screenshots/04-roles.png) |
+
 ## 核心能力
 
 1. **认证与鉴权**：JWT 双 Token（access 2h / refresh 7d 旋转）、验证码一次性、失败 5 次锁 15 分钟、踢下线（kickAt + jti 黑名单）。
@@ -69,17 +81,14 @@ bash tests/verify-audit.sh            # 数据访问审计：受控表访问是�
 bash user-gateway/scripts/verify-circuit-breaker.sh  # 熔断降级：连续失败 → 503
 mvn -pl user-biz -am test             # 一致性回归 5/5 + 分片路由 2/2
 bash tests/verify-k8s.sh --dry-run    # K8s 清单语法校验（装了 kubectl 再跑集群侧）
+
+# K8s 全栈（Docker Desktop 等本地集群实测通过）
+bash scripts/deploy-k8s-local.sh      # 构建镜像 + 部署到 namespace user（--skip-build / --delete）
+kubectl -n user port-forward svc/user-frontend 8088:80   # 前端 http://localhost:8088
+kubectl -n user port-forward svc/user-gateway 8080:8080  # 网关 http://localhost:8080
+kubectl -n user port-forward svc/user-biz     8090:8090  # biz 演示页
+bash tests/smoke-k8s.sh               # IAM 冒烟 18/18（K8s 版，经网关）
+bash tests/smoke-biz-k8s.sh           # biz 冒烟 18/18（K8s 版）
+python3 tests/e2e-browser-k8s.py      # 浏览器 E2E 13/13（Playwright，验证码经 kubectl exec 取码）
+python3 tests/screenshot-k8s.py       # 重新生成 docs/screenshots/ 下的功能截图
 ```
-
-## 文档
-
-| 文档 | 内容 |
-| --- | --- |
-| [docs/代码编写与测试计划.md](docs/代码编写与测试计划.md) v1.3 | 基线：两个项目的完整计划、实现与实测 |
-| [docs/三微服务整合与演进计划.md](docs/三微服务整合与演进计划.md) v2.0 | 整合方案：数据权限 / 高并发 / K8s / 分布式存储的设计与阶段计划 |
-| [docs/浏览器E2E测试报告.md](docs/浏览器E2E测试报告.md) | 浏览器端 15 条用例与 9 个缺陷复盘 |
-| [docs/biz/优化对比报告.md](docs/biz/优化对比报告.md) | 8 个优化案例的实测数字 |
-
-## 与简历口径的关系
-
-对应《职业发展规划》§1.2 二级资产：「Java/Spring Boot 后端（20+ CRUD、OAuth2/JWT + RBAC、SQL 优化 35%）」。所有性能数字以本机实测为准，不虚构。

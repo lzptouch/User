@@ -1,0 +1,195 @@
+# 本地 Docker Desktop K8s 的中间件：mysql(iam库) + mysql-biz(biz库) + redis
+# 与 docker-compose.yml 对齐：两套 MySQL 分别挂 user-iam/sql 与 user-biz/sql/ddl 初始化脚本
+# SQL 初始化脚本以 ConfigMap 形式由脚本注入（kubectl create configmap --from-file）
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-iam-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-biz-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 512Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  labels: { app: mysql, tier: infra }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: mysql }
+  template:
+    metadata:
+      labels: { app: mysql, tier: infra }
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - --character-set-server=utf8mb4
+            - --collation-server=utf8mb4_general_ci
+            - --slow_query_log=1
+            - --long_query_time=0.5
+            - --innodb_buffer_pool_size=256M
+            - --max_connections=300
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: user-secret, key: MYSQL_PASSWORD }
+            - name: MYSQL_DATABASE
+              value: user_iam
+            - name: TZ
+              value: Asia/Shanghai
+          ports: [{ containerPort: 3306 }]
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\""]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+            requests: { cpu: 100m, memory: 400Mi }
+            limits: { cpu: "1", memory: 800Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/mysql }
+            - { name: initdb, mountPath: /docker-entrypoint-initdb.d }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: mysql-iam-data }
+        - name: initdb
+          configMap: { name: iam-sql-init }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+spec:
+  selector: { app: mysql }
+  ports: [{ port: 3306, targetPort: 3306 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-biz
+  labels: { app: mysql-biz, tier: infra }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: mysql-biz }
+  template:
+    metadata:
+      labels: { app: mysql-biz, tier: infra }
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - --character-set-server=utf8mb4
+            - --collation-server=utf8mb4_general_ci
+            - --slow_query_log=1
+            - --long_query_time=0.5
+            - --innodb_buffer_pool_size=256M
+            - --max_connections=300
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: user-secret, key: MYSQL_PASSWORD }
+            - name: MYSQL_DATABASE
+              value: user_opt
+            - name: TZ
+              value: Asia/Shanghai
+          ports: [{ containerPort: 3306 }]
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\""]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+            requests: { cpu: 100m, memory: 400Mi }
+            limits: { cpu: "1", memory: 800Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/mysql }
+            - { name: initdb, mountPath: /docker-entrypoint-initdb.d }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: mysql-biz-data }
+        - name: initdb
+          configMap: { name: biz-sql-init }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-biz
+spec:
+  selector: { app: mysql-biz }
+  ports: [{ port: 3306, targetPort: 3306 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  labels: { app: redis, tier: infra }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis, tier: infra }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          imagePullPolicy: IfNotPresent
+          args: ["redis-server", "--appendonly", "yes"]
+          ports: [{ containerPort: 6379 }]
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: redis-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379, targetPort: 6379 }]

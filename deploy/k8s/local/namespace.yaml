@@ -1,0 +1,7 @@
+# 本文件由部署脚本生成，可直接 kubectl apply -f deploy/k8s/local/namespace.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: user
+  labels:
+    app.kubernetes.io/part-of: user-platform

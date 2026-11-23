@@ -86,6 +86,16 @@ onMounted(refreshCaptcha)
 </template>
 
 <style scoped>
-.reg-wrap { height: 100vh; display: flex; align-items: center; justify-content: center; background: #f0f2f5; }
-.reg-card { width: 420px; }
+.reg-wrap {
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #1d2b64 0%, #3b2f7e 55%, #7c5cf0 100%);
+}
+.reg-card {
+  width: 420px;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(10, 16, 48, 0.35);
+}
 </style>

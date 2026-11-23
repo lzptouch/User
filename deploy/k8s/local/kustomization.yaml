@@ -1,0 +1,132 @@
+# 本地（Docker Desktop / Apple Silicon）部署 overlay：
+# 复用 base 的 Deployment/Service/Ingress/NetworkPolicy，按本机资源做收缩适配
+# 用法见 scripts/deploy-k8s-local.sh（需先创建 SQL 初始化 ConfigMap）
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: user
+
+resources:
+  - namespace.yaml
+  - infra.yaml
+  - frontend.yaml
+  - ../base
+
+# 本地构建的镜像（docker build -t user/xxx:local）
+images:
+  - name: registry.example.com/user/iam
+    newName: user/iam
+    newTag: k8s-1
+  - name: registry.example.com/user/gateway
+    newName: user/gateway
+    newTag: k8s-1
+  - name: registry.example.com/user/biz
+    newName: user/biz
+    newTag: k8s-1
+
+patches:
+  # DB 账号与 docker-compose 本地口径一致：root / root123
+  - target: { kind: ConfigMap, name: user-common-config }
+    patch: |-
+      - op: replace
+        path: /data/MYSQL_USER
+        value: root
+  - target: { kind: Secret, name: user-secret }
+    patch: |-
+      - op: replace
+        path: /stringData/MYSQL_PASSWORD
+        value: root123
+      - op: replace
+        path: /stringData/JWT_SECRET
+        value: pTkbEZkB5dr94g88EtVDpg/rN77DIfDmnh7DwY8iz7cyAP2iSQVtG1UPwpdCf6XO
+
+  # 单机 8Gi 节点：副本 3→1，资源收缩（base 保持生产形态不动）
+  - target: { kind: Deployment, name: user-iam }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: user-iam }
+      spec:
+        replicas: 1
+        template:
+          spec:
+            containers:
+              - name: user-iam
+                env:
+                  - name: JAVA_OPTS
+                    value: "-Xms128m -Xmx384m -XX:+UseG1GC"
+                securityContext:
+                  runAsNonRoot: true
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: false   # 本地简化：Tomcat 需要可写 /tmp
+                resources:
+                  requests: { cpu: 100m, memory: 384Mi }
+                  limits: { cpu: "1", memory: 640Mi }
+  - target: { kind: Deployment, name: user-biz }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: user-biz }
+      spec:
+        replicas: 1
+        template:
+          spec:
+            containers:
+              - name: user-biz
+                env:
+                  - name: JAVA_OPTS
+                    value: "-Xms128m -Xmx384m -XX:+UseG1GC"
+                  # biz 库在独立的 mysql-biz 实例上（与 docker-compose 对齐）
+                  - name: MYSQL_HOST
+                    value: "mysql-biz.user.svc.cluster.local"
+                resources:
+                  requests: { cpu: 100m, memory: 384Mi }
+                  limits: { cpu: "1", memory: 640Mi }
+  - target: { kind: Deployment, name: user-gateway }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: user-gateway }
+      spec:
+        replicas: 1
+        template:
+          spec:
+            containers:
+              - name: user-gateway
+                env:
+                  - name: JAVA_OPTS
+                    value: "-Xms128m -Xmx384m -XX:+UseG1GC"
+                resources:
+                  requests: { cpu: 100m, memory: 384Mi }
+                  limits: { cpu: "1", memory: 640Mi }
+
+  # 单副本下摘除 HPA / PDB（生产形态保留在 base）
+  - target: { kind: HorizontalPodAutoscaler, name: user-iam }
+    patch: |-
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata: { name: user-iam }
+      $patch: delete
+  - target: { kind: HorizontalPodAutoscaler, name: user-biz }
+    patch: |-
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata: { name: user-biz }
+      $patch: delete
+  - target: { kind: HorizontalPodAutoscaler, name: user-gateway }
+    patch: |-
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata: { name: user-gateway }
+      $patch: delete
+  - target: { kind: PodDisruptionBudget, name: user-iam }
+    patch: |-
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata: { name: user-iam }
+      $patch: delete
+  - target: { kind: PodDisruptionBudget, name: user-biz }
+    patch: |-
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata: { name: user-biz }
+      $patch: delete
